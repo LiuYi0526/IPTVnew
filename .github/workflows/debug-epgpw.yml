@@ -1,0 +1,102 @@
+
+name: Debug EPG.PW
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  debug:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Network diagnostics
+        run: |
+          echo "=== DNS ==="
+          getent ahosts epg.pw || true
+
+          echo "=== IPv4 ==="
+          curl -4 -sS --max-time 10 https://api.ipify.org || true
+          echo
+
+          echo "=== IPv6 ==="
+          curl -6 -sS --max-time 10 https://api64.ipify.org || true
+          echo
+
+      - name: Curl diagnostics
+        run: |
+          URL='https://epg.pw/api/epg.json?channel_id=368376&timezone=QXNpYS9UYWlwZWk='
+
+          for FAMILY in -4 -6; do
+            echo "=== curl $FAMILY ==="
+            curl "$FAMILY" -v \
+              --connect-timeout 10 \
+              --max-time 30 \
+              -o /tmp/epg.json \
+              -w '\nHTTP: %{http_code}\nDNS: %{time_namelookup}s\nConnect: %{time_connect}s\nTLS: %{time_appconnect}s\nTTFB: %{time_starttransfer}s\nTotal: %{time_total}s\nRemote IP: %{remote_ip}\n' \
+              "$URL" || true
+          done
+
+      - name: Install HTTPX
+        run: pip install httpx==0.28.1
+
+      - name: HTTPX diagnostics
+        run: |
+          python -u <<'PY'
+          import asyncio
+          import time
+          import httpx
+
+          URL = "https://epg.pw/api/epg.json"
+          UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                "AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36")
+
+          async def test(cid, timeout=5, ua=None):
+              start = time.monotonic()
+              headers = {"User-Agent": ua} if ua else {}
+              try:
+                  async with httpx.AsyncClient(
+                      timeout=timeout,
+                      headers=headers
+                  ) as client:
+                      r = await client.get(URL, params={
+                          "channel_id": cid,
+                          "timezone": "QXNpYS9UYWlwZWk="
+                      })
+                      elapsed = time.monotonic() - start
+                      print(f"Channel={cid} HTTP={r.status_code} "
+                            f"Time={elapsed:.2f}s Bytes={len(r.content)} "
+                            f"Timeout={timeout} UA={ua or 'default'}")
+                      r.raise_for_status()
+                      data = r.json()
+                      print(f"EPG count: {len(data['epg_list'])}")
+              except Exception as e:
+                  elapsed = time.monotonic() - start
+                  print(f"Channel={cid} Time={elapsed:.2f}s "
+                        f"Error={type(e).__name__}: {e!r}")
+
+          async def main():
+              for timeout in (5, 15, 30):
+                  print(f"\n=== Default UA / {timeout}s ===")
+                  await test(368376, timeout)
+                  await asyncio.sleep(2)
+
+              print("\n=== Browser UA ===")
+              await test(368376, 15, UA)
+
+              await asyncio.sleep(2)
+
+              print("\n=== Previously successful channel ===")
+              await test(368345, 15)
+
+              print("\n=== Concurrency 3 ===")
+              await asyncio.gather(*[
+                  test(cid, 15)
+                  for cid in (368376, 430854, 430550)
+              ])
+
+          asyncio.run(main())
+          PY
