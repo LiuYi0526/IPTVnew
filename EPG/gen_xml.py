@@ -3,6 +3,7 @@ import datetime
 import pytz
 import asyncio
 import logging
+import re
 import xml.etree.ElementTree as ET
 from xml.dom import minidom
 from cctv import *
@@ -955,6 +956,28 @@ async def limited_get_epgs(c, semaphore):
         return result
 
 
+_INVALID_XML_CHARS = re.compile(
+    r'[^\x09\x0A\x0D\x20-\uD7FF\uE000-\uFFFD\U00010000-\U0010FFFF]'
+)
+
+
+def _xml_text(value, *, channel_id, field, starttime=None):
+    if not isinstance(value, str):
+        return value
+    invalid_chars = _INVALID_XML_CHARS.findall(value)
+    if not invalid_chars:
+        return value
+
+    logging.warning(
+        'INVALID_XML: channel=%r, start=%s, field=%s, chars=%s',
+        channel_id,
+        starttime.isoformat() if starttime is not None else '-',
+        field,
+        ', '.join(f'U+{ord(char):04X}' for char in sorted(set(invalid_chars))),
+    )
+    return _INVALID_XML_CHARS.sub('', value)
+
+
 async def gen_xml(channels, filename, max_concurrency=3):
     tz = ' +0800'
     if max_concurrency > 1:
@@ -972,22 +995,33 @@ async def gen_xml(channels, filename, max_concurrency=3):
         f.writelines(README)
     tv = ET.Element('tv')
     for channel in channels:
-        channel_element = ET.SubElement(tv, 'channel', {'id': channel['id']})
+        channel_id = channel['id']
+        channel_element = ET.SubElement(tv, 'channel', {
+            'id': _xml_text(channel_id, channel_id=channel_id, field='id'),
+        })
         display_name_element = ET.SubElement(channel_element, 'display-name')
-        display_name_element.text = channel["name"]
+        display_name_element.text = _xml_text(
+            channel['name'], channel_id=channel_id, field='name',
+        )
+        logo = _xml_text(channel.get('logo'), channel_id=channel_id, field='logo')
+        if logo:
+            ET.SubElement(channel_element, 'icon', {'src': logo})
     for epg in epgs:
-        # print(epg)
-        start = epg['starttime'].astimezone(tz=beijing_tz).strftime('%Y%m%d%H%M%S') + tz
+        channel_id = epg['channel_id']
+        starttime = epg['starttime'].astimezone(tz=beijing_tz)
+        start = starttime.strftime('%Y%m%d%H%M%S') + tz
         end = epg['endtime'].astimezone(tz=beijing_tz).strftime('%Y%m%d%H%M%S') + tz
         programme_element = ET.SubElement(tv, 'programme', {
             'start': start,
             'stop': end,
-            'channel': epg['channel_id']
+            'channel': _xml_text(
+                channel_id, channel_id=channel_id, field='channel_id', starttime=starttime,
+            ),
         })
-        title_element = ET.SubElement(programme_element, 'title')
-        title_element.text = epg['title']
-        desc_element = ET.SubElement(programme_element, 'desc')
-        desc_element.text = epg["desc"]
+        for field in ('title', 'desc'):
+            ET.SubElement(programme_element, field).text = _xml_text(
+                epg[field], channel_id=channel_id, field=field, starttime=starttime,
+            )
     xml_str = ET.tostring(tv, encoding='utf-8', method='xml').decode()
     xml_str = minidom.parseString(xml_str).toprettyxml(indent="  ")
     with open(filename, "w", encoding="utf-8") as f:
