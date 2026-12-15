@@ -57,6 +57,7 @@ from jxntv import get_epgs_jxntv
 from elta import get_epgs_elta
 from italkbb import get_epgs_italkbb
 from sling import get_epgs_sling
+from static_epg import get_epgs_static
 
 beijing_tz = pytz.timezone('Asia/Shanghai')
 
@@ -74,6 +75,7 @@ EPG_SOURCE_CONFIGS = {
     'radiocn': (get_epgs_radiocn, MODE_DATE, range(-6, 2)),
     'xjtvs': (get_epgs_xjtvs, MODE_DATE, THREE_DAY_OFFSETS),
     'nowtv': (get_epgs_nowtv, MODE_OFFSETS, THREE_DAY_OFFSETS),
+    'static': (get_epgs_static, MODE_OFFSETS, THREE_DAY_OFFSETS),
     'mod': (get_epgs_mod, MODE_PLAIN, None),
     'hami': (get_epgs_hami, MODE_DATE, THREE_DAY_OFFSETS),
     'ETTVAmerica': (get_epgs_ettvamerica, MODE_DATE, THREE_DAY_OFFSETS),
@@ -1294,6 +1296,7 @@ if __name__ == '__main__':
         {'id': 'HOY_76', 'name': 'HOY 國際財經台', 'id0': '76', 'source': 'hoy'},
         {'id': 'HOY_77', 'name': 'HOY TV', 'id0': '77', 'source': 'hoy'},
         {'id': 'HOY_78', 'name': 'HOY TV 資訊台', 'id0': '78', 'source': 'hoy'},
+        {'id': 'i-cable_110', 'name': '110 直播新聞台 *', 'source': 'static', 'epg_title': '直播新聞::最快最新', 'slot_hours': 4},
         {'id': 'nowtv_096', 'name': 'ViuTVsix', 'id0': '096', 'source': 'nowtv'},
         {'id': 'nowtv_099', 'name': 'ViuTV', 'id0': '099', 'source': 'nowtv'},
         {'id': 'nowtv_102', 'name': 'Viu 頻道', 'id0': '102', 'source': 'nowtv'},
