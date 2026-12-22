@@ -4,6 +4,25 @@ import datetime
 import json
 from bs4 import BeautifulSoup
 
+_BEIJING = datetime.timezone(datetime.timedelta(hours=8))
+
+
+def merge_cctv_midnight(epgs):
+    """Merge consecutive fragments of one channel after all dates are fetched."""
+    merged = []
+    for epg in epgs:
+        start = epg['starttime']
+        if merged and start.astimezone(_BEIJING).time() == datetime.time.min:
+            prev = merged[-1]
+            if (prev['endtime'] == start
+                    and prev['channel_id'] == epg['channel_id']
+                    and epg['title'] and prev['title'] == epg['title']
+                    and epg.get('tpc') and prev.get('tpc') == epg['tpc']):
+                prev['endtime'] = epg['endtime']
+                continue
+        merged.append(epg.copy())
+    return merged
+
 
 async def get_epgs_cctv(channel, dt):
     epgs = []
@@ -28,10 +47,13 @@ async def get_epgs_cctv(channel, dt):
                 'starttime': starttime,
                 'endtime': endtime,
                 'title': title,
+                'tpc': prog_list.get('tpc'),
                 'desc': ''
             }
             epgs.append(epg)
-            # print(epg)
+        # The daily feed cuts the last programme off one minute before midnight.
+        if epgs and epgs[-1]['endtime'].astimezone(_BEIJING).time() == datetime.time(23, 59):
+            epgs[-1]['endtime'] += datetime.timedelta(minutes=1)
     except Exception as e:
         success = 0
         msg = 'spider-%s-%s' % (channel_id, e)

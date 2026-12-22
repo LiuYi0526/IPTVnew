@@ -194,6 +194,9 @@ async def get_epgs(c):
         if not ok:
             success = '❌'
 
+    if c['source'] == 'cctv':
+        epgs = merge_cctv_midnight(epgs)
+
     return epgs, f"|{c['id']}|{c['name']}|{success}|\n"
 
 
