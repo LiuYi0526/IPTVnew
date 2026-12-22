@@ -1,43 +1,43 @@
 # -*- coding:utf-8 -*-
-import os
-import httpx
 import datetime
-import asyncio
-import hmac
-import base64
-import time
-import hashlib
-import json
 
-async def get_epgs_hnntv(channel):
+import httpx
+
+MENU_URL = 'https://www.hnntv.cn/mi4-web/tv/get_menu_list_by_date'
+
+
+async def get_epgs_hnntv(channel, dt=None):
     epgs = []
     msg = ''
     success = 1
     channel_id = channel['id']
-    channel_id0 = channel['id0']
+    dt = dt or datetime.date.today()
+    params = {'chanel_id': channel['id0'], 'date': str(dt), 'days': 1, 'wbId': 1}
     try:
         async with httpx.AsyncClient() as client:
-            res = await client.get(f'https://www.hnntv.cn/api/schedule/byDay?channelId={channel_id0}')
+            res = await client.get(MENU_URL, params=params, timeout=10)
         res.raise_for_status()
-        resultSet = res.json()['resultSet']
-        for result in resultSet:
-            for schedule in result["schedules"]:
-                title = schedule['showName']
-                starttime = datetime.datetime.strptime(schedule['startDatetime'], '%Y-%m-%d %H:%M:%S')
-                endtime = datetime.datetime.strptime(schedule['endDatetime'], '%Y-%m-%d %H:%M:%S')
-                epg = {
-                    'channel_id': channel_id,
-                    'starttime': starttime,
-                    'endtime': endtime,
-                    'title': title,
-                    'desc': '',
-                }
-                epgs.append(epg)
-                # print(epg)
+        payload = res.json()
+        if payload['code'] != 0:
+            raise ValueError(f"{payload['code']}: {payload.get('msg')}")
+        data = payload['data']
+        if data['date'] != str(dt):
+            raise ValueError(f"Expected {dt}, got {data['date']}")
+        for item in data['list']:
+            starttime = datetime.datetime.combine(dt, datetime.time.fromisoformat(item['start_hhmiss']))
+            endtime = datetime.datetime.combine(dt, datetime.time.fromisoformat(item['end_hhmiss']))
+            if endtime < starttime:
+                endtime += datetime.timedelta(days=1)
+            epgs.append({
+                'channel_id': channel_id,
+                'starttime': starttime,
+                'endtime': endtime,
+                'title': item['menu_name'],
+                'desc': '',
+            })
     except Exception as e:
         success = 0
-        spidername = os.path.basename(__file__).split('.')[0]
-        msg = 'spider-%s-%s' % (channel_id, e)
+        msg = f'spider-{channel_id}-{dt}-{type(e).__name__}: {e}'
     ret = {
         'success': success,
         'epgs': epgs,
@@ -45,5 +45,3 @@ async def get_epgs_hnntv(channel):
         'ban': 0,
     }
     return ret
-
-# asyncio.run(get_epgs_hnntv({'id': 'hnntv_13', 'name': '海南卫视', 'id0': '13', 'source': 'hnntv'}))

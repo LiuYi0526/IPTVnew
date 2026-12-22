@@ -94,7 +94,7 @@ EPG_SOURCE_CONFIGS = {
     '1905': (get_epgs_1905, MODE_DATE, (0,)),
     'RTHK': (get_epgs_RTHK, MODE_DATE, THREE_DAY_OFFSETS),
     'gdtv': (get_epgs_gdtv, MODE_DATE, THREE_DAY_OFFSETS),
-    'hnntv': (get_epgs_hnntv, MODE_PLAIN, None),
+    'hnntv': (get_epgs_hnntv, MODE_DATE, THREE_DAY_OFFSETS),
     'hntv': (get_epgs_hntv, MODE_DATE, THREE_DAY_OFFSETS),
     'cztv': (get_epgs_cztv, MODE_DATE, THREE_DAY_OFFSETS),
     'gxntv': (get_epgs_gxntv, MODE_DATE, THREE_DAY_OFFSETS),
