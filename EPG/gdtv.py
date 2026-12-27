@@ -47,7 +47,7 @@ async def get_epgs_gdtv(channel, dt):
     except httpx.HTTPStatusError as e:
         success = 0
         status_code = e.response.status_code
-        retryable = status_code in (408, 429)
+        retryable = status_code in (408, 429) or 500 <= status_code < 600
         msg = f'spider-gdtv-HTTPStatusError-{status_code}-{url}'
     except Exception as e:
         success = 0
