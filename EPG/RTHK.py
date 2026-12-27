@@ -12,7 +12,11 @@ async def get_epgs_RTHK(channel, dt):
     url = f'https://www.rthk.hk/timetable/{channel_id0}'
     try:
         async with httpx.AsyncClient() as client:
-            res = await client.get(url, timeout=10)
+            res = await client.get(url, timeout=10, follow_redirects=False)
+        if res.is_redirect:
+            target = res.url.join(res.headers.get('location', '')).path
+            return dict(success=0, epgs=[], retryable=False, ban=0, last_program_date=dt,
+                        msg=f'{channel_id} {dt}: HTTP {res.status_code} redirect to {target}')
         res.raise_for_status()
         res.encoding = 'utf-8'
         soup = BeautifulSoup(res.text, 'html.parser')
