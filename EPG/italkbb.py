@@ -1,5 +1,6 @@
 import asyncio
 import datetime
+import logging
 import os
 import time
 import uuid
@@ -152,6 +153,13 @@ def _is_retryable(error):
     return status_code in (408, 429) or status_code >= 500
 
 
+def _coverage(epgs, day):
+    midnight = datetime.datetime.combine(day, datetime.time.min, ITALKBB_TIMEZONE)
+    tomorrow = midnight + datetime.timedelta(days=1)
+    count = sum(p["starttime"] < tomorrow and p["endtime"] > midnight for p in epgs)
+    return count, max((p["endtime"] for p in epgs), default=None)
+
+
 async def get_epgs_italkbb(channel):
     epgs = []
     channel_id = channel["id"]
@@ -161,6 +169,8 @@ async def get_epgs_italkbb(channel):
         programmes = await _fetch_italkbb_epg(channel_id0)
         seen = set()
         for programme in programmes:
+            if not isinstance(programme, dict):
+                continue
             title = str(programme.get("name") or "").strip()
             start_at = programme.get("start_at")
             end_at = programme.get("end_at")
@@ -198,7 +208,7 @@ async def get_epgs_italkbb(channel):
                 "desc": "",
             })
 
-        if not epgs:
+        if programmes and not epgs:
             raise ValueError(f"iTalkBB EPG has no valid programmes: {channel_id0}")
         epgs.sort(key=lambda item: item["starttime"])
     except Exception as error:
@@ -213,10 +223,18 @@ async def get_epgs_italkbb(channel):
             "retryable": _is_retryable(error),
         }
 
+    today = datetime.datetime.now(ITALKBB_TIMEZONE).date()
+    count, latest = _coverage(epgs, today)
+    partial = bool(epgs) and (not count or len(epgs) < len(programmes))
+    summary = f"day={today} overlap={count} latest_end={latest}"
+    logging.info("iTalkBB %s %s", channel_id, summary)
     return {
         "success": 1,
         "epgs": epgs,
-        "msg": "",
+        "partial": partial,
+        "today_count": count,
+        "latest_end": latest,
+        "msg": summary if partial else "",
         "ban": 0,
     }
 
