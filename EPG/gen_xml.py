@@ -92,7 +92,7 @@ EPG_SOURCE_CONFIGS = {
     'suntv': (get_epgs_suntv, MODE_PLAIN, None),
     '4gtv': (get_epgs_4gtv, MODE_PLAIN, None),
     'homeplus': (get_epgs_homeplus, MODE_PLAIN, None),
-    'mytvsuper': (get_epgs_mytvsuper, MODE_DATE, (0,)),
+    'mytvsuper': (get_epgs_mytvsuper, MODE_OFFSETS, THREE_DAY_OFFSETS),
     'cctvplus': (get_epgs_cctvplus, MODE_PLAIN, None),
     'hoy': (get_epgs_hoy, MODE_DATE, (0,)),
     'litv': (get_epgs_litv, MODE_PLAIN, None),
@@ -529,9 +529,8 @@ async def _get_epgs_legacy(c):
         for i in epg:
             epgs.append(i)
     elif c['source'] == 'mytvsuper':
-        need_date = datetime.datetime.now().date()
         while times < 5:
-            ret = await get_epgs_mytvsuper(c, need_date)
+            ret = await get_epgs_mytvsuper(c, THREE_DAY_OFFSETS)
             if ret['success'] == True:
                 epg = ret['epgs']
                 break
@@ -540,7 +539,7 @@ async def _get_epgs_legacy(c):
                 times += 1
                 logging.warning(f"{msg}, 将进行第{times}次重试！")
         else:
-            logging.warning(f"{c}, {need_date}获取失败！")
+            logging.warning(f"{c}获取失败！")
             epg = []
             success = '❌'
         for i in epg:
@@ -1460,7 +1459,7 @@ if __name__ == '__main__':
         {'id': 'nowtv_679', 'name': 'Premier Sports', 'id0': '410418', 'source': 'epg.pw'},
         {'id': 'nowtv_683', 'name': 'Now Golf 2', 'id0': '683', 'source': 'nowtv'},
         {'id': 'nowtv_684', 'name': 'Now Golf 3', 'id0': '684', 'source': 'nowtv'},
-        {'id': 'tvb_CWIN', 'name': 'SUPER FREE (免費)', 'id0': '368376', 'source': 'epg.pw'},
+        {'id': 'tvb_CWIN', 'name': 'SUPER FREE (免費)', 'id0': 'CWIN', 'source': 'mytvsuper'},
         {'id': 'tvb_SVAR', 'name': 'SUPER獎門人 (免費)', 'id0': '430854', 'source': 'epg.pw'},
         {'id': 'tvb_SEYT', 'name': '愛．回家SUPER煲 (免費)', 'id0': '430550', 'source': 'epg.pw'},
         {'id': 'tvb_SFOO', 'name': 'SUPER識食 (免費)', 'id0': '430554', 'source': 'epg.pw'},
@@ -1473,15 +1472,15 @@ if __name__ == '__main__':
         {'id': 'tvb_SSPT', 'name': 'SUPER Sports (免費)', 'id0': '430853', 'source': 'epg.pw'},
         {'id': 'tvb_C18', 'name': 'myTV SUPER 18台', 'id0': '368334', 'source': 'epg.pw'},
         {'id': 'tvb_TVG', 'name': '黃金翡翠台 (免費)', 'id0': '368358', 'source': 'epg.pw'},
-        {'id': 'tvb_J', 'name': '翡翠台 (免費)', 'id0': '368366', 'source': 'epg.pw'},
-        {'id': 'tvb_B', 'name': 'TVB Plus (免費)', 'id0': '368361', 'source': 'epg.pw'},
-        {'id': 'tvb_C', 'name': '無綫新聞台 (免費)', 'id0': '368359', 'source': 'epg.pw'},
-        {'id': 'tvb_P', 'name': '明珠台 (免費)', 'id0': '368369', 'source': 'epg.pw'},
+        {'id': 'tvb_J', 'name': '翡翠台 (免費)', 'id0': 'J', 'source': 'mytvsuper'},
+        {'id': 'tvb_B', 'name': 'TVB Plus (免費)', 'id0': 'B', 'source': 'mytvsuper'},
+        {'id': 'tvb_C', 'name': '無綫新聞台 (免費)', 'id0': 'C', 'source': 'mytvsuper'},
+        {'id': 'tvb_P', 'name': '明珠台 (免費)', 'id0': 'P', 'source': 'mytvsuper'},
         {'id': 'tvb_CTVC', 'name': '千禧經典台', 'id0': '368325', 'source': 'epg.pw'},
         {'id': 'tvb_CTVS', 'name': '亞洲劇台', 'id0': '368335', 'source': 'epg.pw'},
         {'id': 'tvb_CDR3', 'name': '華語劇台', 'id0': '368344', 'source': 'epg.pw'},
         {'id': 'tvb_TVO', 'name': '黃金華劇台', 'id0': '368351', 'source': 'epg.pw'},
-        {'id': 'tvb_CTVE', 'name': '娛樂新聞台 (免費)', 'id0': '368323', 'source': 'epg.pw'},
+        {'id': 'tvb_CTVE', 'name': '娛樂新聞台 (免費)', 'id0': 'CTVE', 'source': 'mytvsuper'},
         {'id': 'tvb_CCOC', 'name': '戲曲台', 'id0': '368353', 'source': 'epg.pw'},
         {'id': 'tvb_KID', 'name': 'SUPER Kids Channel', 'id0': '368380', 'source': 'epg.pw'},
         {'id': 'tvb_ZOO', 'name': 'ZooMoo', 'id0': '368368', 'source': 'epg.pw'},

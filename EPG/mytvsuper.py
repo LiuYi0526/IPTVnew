@@ -1,8 +1,6 @@
 # -*- coding:utf-8 -*-
 import httpx
 import datetime
-import os
-import asyncio
 
 headers = {
     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)'
@@ -11,59 +9,65 @@ headers = {
 }
 
 
-async def get_epgs_mytvsuper(channel, dt):  # channel_id, dt ，每次获取当天开始共7天数据
-    epgs = []
-    msg = ''
-    success = 1
-    start_date_str = dt.strftime('%Y%m%d')
-    end_date = dt + datetime.timedelta(days=7)
-    end_date_str = end_date.strftime('%Y%m%d')
-    channel_id = channel['id']
-    channel_id0 = channel['id0']
-    url = 'https://content-api.mytvsuper.com/v1/epg?network_code=%s&from=%s&to=%s&platform=web ' % (
-        channel_id0, start_date_str, end_date_str)
+_HK = datetime.timezone(datetime.timedelta(hours=8))
+
+
+async def get_epgs_mytvsuper(channel, offsets):
+    today = datetime.datetime.now(_HK).date()
+    day = datetime.timedelta(days=1)
+    midnight = datetime.datetime.combine(today, datetime.time.min, _HK)
+    start = midnight + min(offsets) * day
+    stop = midnight + (max(offsets) + 1) * day
+    # Broadcast days start at 06:00, so yesterday's early hours are in the preceding block.
+    params = {
+        'network_code': channel['id0'],
+        'from': (start - day).strftime('%Y%m%d'),
+        'to': (stop - day).strftime('%Y%m%d'),
+        'platform': 'web',
+    }
     try:
         async with httpx.AsyncClient() as client:
-            res = await client.get(url, timeout=8, headers=headers)
+            res = await client.get('https://content-api.mytvsuper.com/v1/epg',
+                                   params=params, timeout=8, headers=headers)
         res.raise_for_status()
-        res_j = res.json()
-        items = res_j[0]['item']
-        for item in items:
-            epg_list = item['epg']
-            firtst_line_date = 1
-            for li in epg_list:
-                starttime = datetime.datetime.strptime(li['start_datetime'], '%Y-%m-%d %H:%M:%S')
-                title = li['programme_title_tc']
-                title_en = li['programme_title_en']
-                desc = li['episode_synopsis_tc']
-                desc_en = li['episode_synopsis_en']
-                url = 'https://www.mytvsuper.com/tc/programme/%s' % li['programme_path']
-                program_date = starttime.date() if 'starttime' in locals() else dt
-                if firtst_line_date:
-                    last_program_date = starttime
-                    first_line_date = 0
-                # print(title,starttime,title_en)
-                epg = {
-                    'channel_id': channel_id,
-                    'starttime': starttime,
-                    'endtime': None,
-                    'title': title,
-                    'desc': desc,
-                    'program_date': program_date,
-                }
-                # print(epg)
-                epgs.append(epg)
-    except Exception as e:
-        success = 0
-        spidername = os.path.basename(__file__).split('.')[0]
-        msg = 'spider-%s-%s' % (channel_id, e)
-    ret = {
-        'success': success,
-        'epgs': epgs,
-        'msg': msg,
-        'ban': 0,
-    }
-    return ret
+        network = next((row for row in res.json() if row['network_code'] == channel['id0']), None)
+        if network is None:
+            raise ValueError('missing network')
+        slots = {}
+        issues = set()
+        for block in network['item']:
+            for item in block['epg']:
+                try:
+                    when = datetime.datetime.strptime(item['start_datetime'], '%Y-%m-%d %H:%M:%S')
+                    slots[when.replace(tzinfo=_HK)] = item
+                except (KeyError, TypeError, ValueError):
+                    issues.add('invalid start time')
+
+        epgs = []
+        times = sorted(slots)
+        for index, when in enumerate(times):
+            if when >= stop:
+                break
+            end = times[index + 1] if index + 1 < len(times) else None
+            if end is None:
+                issues.add('missing next start')
+                break
+            if end <= start:
+                continue
+            item = slots[when]
+            epgs.append({
+                'channel_id': channel['id'],
+                'starttime': max(start, when),
+                'endtime': min(stop, end),
+                'title': item.get('programme_title_tc') or item.get('programme_title_en'),
+                'desc': item.get('episode_synopsis_tc') or '',
+                'program_date': max(start, when).date(),
+            })
+        if epgs and (epgs[0]['starttime'] > start or epgs[-1]['endtime'] < stop):
+            issues.add('incomplete date range')
+        return dict(success=1, epgs=epgs, partial=bool(issues), msg=', '.join(sorted(issues)), ban=0)
+    except Exception as exc:
+        return dict(success=0, epgs=[], msg=f"spider-{channel['id']}-{type(exc).__name__}: {exc}", ban=0)
 
 
 async def get_channels_mytvsuper():
@@ -90,6 +94,3 @@ async def get_channels_mytvsuper():
         print(channel)
         channels.append(channel)
     return channels
-
-# asyncio.run(get_channels_mytvsuper())
-# asyncio.run(get_epgs_mytvsuper({'name': '亞洲劇台', 'name_en': 'Asian Drama', 'id0': 'CTVS', 'id': 'CTVS', 'source': 'mytvsuper'}, datetime.datetime.now().date()))
