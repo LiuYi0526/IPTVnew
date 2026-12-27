@@ -1,8 +1,7 @@
 # -*- coding:utf-8 -*-
 import asyncio
 import datetime
-import json
-import os
+import logging
 from weakref import WeakKeyDictionary, WeakValueDictionary
 import httpx
 
@@ -39,52 +38,62 @@ async def _fetch_schedule(channel_id, dt):
     return res.json()['data']
 
 
+def _schedule_time(item):
+    return datetime.datetime.strptime(item['date'], '%Y-%m-%d %H:%M:%S')
+
+
 async def get_epgs_tdm(channel, dt):
-    epgs = []
-    msg = ''
-    success = 1
-    channel_id = channel['id']
-    channel_id0 = channel['id0']
-    dt1 = dt + datetime.timedelta(days=1)
+    channel_id, upstream = channel['id'], channel['id0']
     try:
-        next_data = await _get_schedule(channel_id0, dt1)
-        starttime = datetime.datetime.strptime(next_data[0]['date'], '%Y-%m-%d %H:%M:%S')
-        data = await _get_schedule(channel_id0, dt)
-        for d in data[::-1]:
-            title = d['title']
-            endtime = starttime
-            starttime = datetime.datetime.strptime(d['date'], '%Y-%m-%d %H:%M:%S')
-            if d['slug']:
-                async with httpx.AsyncClient() as client:
-                    res = await client.get(f"https://www.tdm.com.mo/api/v1.0/program/{d['slug']}/details", headers=headers, timeout=8)
-                res.raise_for_status()
-                res.encoding = 'utf-8'
-                j = json.loads(res.text)
-                data0 = j['data']
-                desc = (data0.get('content') or '') if data0 is not None else ''
-            else:
-                desc = ''
-            epg = {
-                'channel_id': channel_id,
-                'starttime': starttime,
-                'endtime': endtime,
-                'title': title,
-                'desc': desc
-            }
-            epgs.append(epg)
-            # print(epg)
-    except Exception as e:
-        success = 0
-        spidername = os.path.basename(__file__).split('.')[0]
-        msg = 'spider-%s-%s' % (channel_id, e)
-    ret = {
-        'success': success,
-        'epgs': epgs[::-1],
-        'msg': msg,
-        'ban': 0,
-    }
-    return ret
+        data = await _get_schedule(upstream, dt)
+        if not isinstance(data, list):
+            raise TypeError('invalid schedule')
+    except Exception as exc:
+        return dict(success=0, epgs=[], ban=0, msg=f'{channel_id} {dt}: {type(exc).__name__}')
 
+    slots = {}
+    for item in data:
+        try:
+            title = item['title']
+            if isinstance(title, str) and title.strip():
+                slots[_schedule_time(item)] = item
+        except (TypeError, KeyError, ValueError):
+            continue
+    if not slots:
+        return dict(success=int(not data), epgs=[], ban=0, retryable=False,
+                    msg='no valid schedule entries' if data else '')
 
-# if __name__ == '__main__':
-#     epgs = await get_epgs_tdm({'id': 'tdm_1', 'name': '澳視澳門 Ch. 91', 'id0': '1', 'source': 'tdm'}, datetime.datetime.now().date())
+    starts = sorted(slots)
+    tomorrow = dt + datetime.timedelta(days=1)
+    skipped = len(data) - len(starts)
+    issues = [f'skipped={skipped}'] if skipped else []
+    try:
+        following = await _get_schedule(upstream, tomorrow)
+        stop = _schedule_time(following[0])
+        if stop <= starts[-1] or stop.date() != tomorrow:
+            raise ValueError('invalid next start')
+    except Exception as exc:
+        stop = datetime.datetime.combine(tomorrow, datetime.time.min)
+        if stop <= starts[-1]:
+            stop = starts[-1] + datetime.timedelta(minutes=30)
+        issues.append(f'next schedule {type(exc).__name__}, estimated stop={stop}')
+        logging.warning('%s %s %s', channel_id, dt, issues[-1])
+
+    epgs = []
+    async with httpx.AsyncClient() as client:
+        for start, end in zip(starts, starts[1:] + [stop]):
+            item = slots[start]
+            desc = ''
+            if item.get('slug'):
+                try:
+                    url = f"https://www.tdm.com.mo/api/v1.0/program/{item['slug']}/details"
+                    res = await client.get(url, headers=headers, timeout=8)
+                    res.raise_for_status()
+                    detail = res.json()['data']
+                    if isinstance(detail, dict) and isinstance(detail.get('content'), str):
+                        desc = detail['content']
+                except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+                    logging.warning('%s %s detail %s', channel_id, start, type(exc).__name__)
+            epgs.append(dict(channel_id=channel_id, title=item['title'], desc=desc,
+                             starttime=start, endtime=end))
+    return dict(success=1, epgs=epgs, partial=bool(issues), msg='; '.join(issues), ban=0)
