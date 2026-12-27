@@ -37,10 +37,11 @@ async def get_epgs_hntv(channel, dt):
             res = await client.get(f'https://pubmod.hntv.tv/program/getAuth/vod/originStream/program/{channel_id0}/{dt_ts}', headers=headers)
         res.raise_for_status()
         payload = res.json()
-        programs = payload.get('programs')
-        if programs is None:
+        programs = payload.get('programs') if isinstance(payload, dict) else None
+        if not isinstance(programs, list):
             raise HntvProgramsUnavailableError(
-                f'channel {channel_id0} returned no programs; '
+                f'channel {channel_id0} {dt} HTTP {res.status_code} '
+                f'programs={type(programs).__name__} '
                 f'keys={sorted(payload) if isinstance(payload, dict) else []}'
             )
         for program in programs:
