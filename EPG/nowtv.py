@@ -26,12 +26,23 @@ async def get_epgs_nowtv(channel, get_days):
         async with httpx.AsyncClient() as client:
             res = await client.post("https://catalogapi.nowtv.now.com/CatalogEngine/getEPGDetail", json=payload, timeout=10)
         res.raise_for_status()
-        epgDetail = res.json().get("epgDetail", [])
-        for channel_epg in epgDetail:
-            channelId = str(channel_epg["channelId"])
-            if channelId  == channel_id0:
-                vimProgramIdList = [program["vimProgramId"] for program in channel_epg.get("programs", [])]
-                break
+        match = next((row for row in res.json()['epgDetail']
+                      if isinstance(row, dict) and str(row.get('channelId')) == str(channel_id0)), None)
+        if match is None:
+            return dict(success=0, epgs=[], retryable=False, ban=0,
+                        msg=f'{channel_id}: no matching channel')
+        programs = match['programs']
+        if not isinstance(programs, list):
+            raise TypeError('invalid programs')
+        if not programs:
+            return dict(success=1, epgs=[], msg='', ban=0)
+        vimProgramIdList = [p['vimProgramId'] for p in programs
+                            if isinstance(p, dict) and p.get('vimProgramId')]
+        if not vimProgramIdList:
+            return dict(success=0, epgs=[], retryable=False, ban=0,
+                        msg=f'{channel_id}: missing vimProgramId')
+        if len(vimProgramIdList) != len(programs):
+            msg = f'{channel_id}: skipped entries missing vimProgramId'
         payload = {
             "lang": "zh",
             "programIdList": vimProgramIdList,
@@ -57,6 +68,7 @@ async def get_epgs_nowtv(channel, get_days):
         msg = "spider-%s-%s" % (channel_id, e)
     ret = {
         "success": success,
+        "partial": bool(success and msg),
         "epgs": epgs,
         "msg": msg,
         "ban": 0,
