@@ -1,7 +1,7 @@
 import httpx
 import datetime
 import asyncio
-import os
+import logging
 import time
 import re
 
@@ -64,15 +64,38 @@ async def get_epgs_starhub(channel, dt):
         "gt_end": str(starttime),
         "lt_start": str(endtime),
     }
+    context = f'starhub channel={channel_id} date={dt}'
+    retryable = True
+    reason = 'network'
     try:
         async with _create_starhub_client() as client:
             res = await client.get(
                 f"{STARHUB_API_BASE}/schedules",
                 params=params,
             )
+        status = res.status_code
+        mime = res.headers.get('content-type', '').split(';')[0]
+        context += f' status={status} Content-Type={mime} length={len(res.content)}'
+        reason = 'redirect' if res.is_redirect else 'HTTP'
+        retryable = status in (408, 429) or 500 <= status < 600
         res.raise_for_status()
+        if not res.content.strip():
+            reason = 'empty body'
+            raise ValueError
+        if 'html' in mime.lower() or res.content.lstrip().lower().startswith((b'<html', b'<!doctype html')):
+            reason = 'HTML'
+            raise ValueError
+        reason = 'invalid JSON'
         data = res.json()
-        for resource in data.get('resources', []):
+        reason = 'invalid resources'
+        resources = data['resources']
+        if not isinstance(resources, list):
+            raise TypeError
+        logging.info('%s resources=%d', context, len(resources))
+        if not resources:
+            logging.warning('%s empty resources', context)
+        reason = 'invalid schedule'
+        for resource in resources:
             if resource.get('metatype') == 'Schedule':
                 title = _format_program_title(resource)
                 description = resource.get('description') or ''
@@ -90,12 +113,13 @@ async def get_epgs_starhub(channel, dt):
                 # print(epg)
     except Exception as e:
         success = 0
-        spidername = os.path.basename(__file__).split('.')[0]
-        msg = 'spider-%s-%s-%s' % (spidername, type(e).__name__, e)
+        msg = f'{context} {reason} {type(e).__name__}'
+        logging.warning('%s', msg)
     ret = {
         'success': success,
         'epgs': epgs,
         'msg': msg,
+        'retryable': retryable,
         'ban': 0
     }
     return ret
