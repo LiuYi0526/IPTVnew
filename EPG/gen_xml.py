@@ -62,6 +62,11 @@ from static_epg import get_epgs_static
 beijing_tz = pytz.timezone('Asia/Shanghai')
 
 MAX_RETRIES = 5
+EPG_OK = '✅'
+EPG_EMPTY = '🈳'
+EPG_PARTIAL = '⚠️'
+EPG_FAILED = '❌'
+
 MODE_PLAIN = 'plain'
 MODE_DATE = 'date'
 MODE_OFFSET = 'offset'
@@ -146,8 +151,29 @@ async def _call_epg_handler(handler, c, mode, target):
     return await handler(c, target)
 
 
+def _valid_interval(start, end):
+    try:
+        return start.astimezone(beijing_tz) < end.astimezone(beijing_tz)
+    except (OSError, OverflowError, ValueError):
+        return False
+
+
+def _valid_programme(item, channel_id):
+    return (
+        isinstance(item, dict)
+        and item.get('channel_id') == channel_id
+        and isinstance(item.get('starttime'), datetime.datetime)
+        and isinstance(item.get('endtime'), datetime.datetime)
+        and _valid_interval(item['starttime'], item['endtime'])
+        and isinstance(item.get('title'), str)
+        and bool(item['title'].strip())
+        and (item.get('desc') is None or isinstance(item['desc'], str))
+    )
+
+
 async def _fetch_epgs_with_retries(c, handler, mode, target):
-    fail_context = f'{c}' if mode == MODE_PLAIN else f'{c}, {target}'
+    fail_context = f"channel={c['id']} id0={c.get('id0')} target={target}"
+    best = []
     for retry in range(1, MAX_RETRIES + 1):
         try:
             ret = await _call_epg_handler(handler, c, mode, target)
@@ -164,17 +190,38 @@ async def _fetch_epgs_with_retries(c, handler, mode, target):
                     f'{type(e).__name__}-{e}'
                 ),
             }
-        if ret.get('success'):
-            return ret.get('epgs', []), True
+        message = ret.get('msg') or '未提供错误信息'
+        fail_context_attempt = f'{fail_context} attempt={retry}/{MAX_RETRIES}'
+        items = ret.get('epgs')
+        if isinstance(items, list):
+            valid = [item for item in items if _valid_programme(item, c['id'])]
+            if len(valid) != len(items):
+                logging.warning('%s 跳过 %d 条无效节目', fail_context, len(items) - len(valid))
+            # 同一目标的重试结果可能重复，只保留有效条目最多的一次。
+            if len(valid) > len(best):
+                best = valid
+            if ret.get('success'):
+                if ret.get('partial'):
+                    logging.warning('%s 部分解析：%s', fail_context_attempt, message)
+                    return best, EPG_PARTIAL if best else EPG_FAILED
+                if not items:
+                    logging.warning('%s 返回空节目单', fail_context)
+                    return (best, EPG_PARTIAL) if best else ([], EPG_EMPTY)
+                if len(valid) == len(items):
+                    return valid, EPG_OK
+                if valid:
+                    return best, EPG_PARTIAL
+                message = '全部节目记录无效'
+        elif ret.get('success'):
+            message = '缺少 epgs 列表或类型错误'
         if not ret.get('retryable', True):
-            logging.warning(f"{ret.get('msg', '')}, 该错误不再重试！")
             break
         if retry < MAX_RETRIES:
-            logging.warning(f"{ret.get('msg', '')}, 将进行第{retry}次重试！")
+            logging.warning('%s %s, 将进行第%d次重试！', fail_context_attempt, message, retry)
             await asyncio.sleep(1)
 
-    logging.warning(f'{fail_context}获取失败！')
-    return [], False
+    logging.warning('%s 获取失败！%s，保留 %d 条节目', fail_context_attempt, message, len(best))
+    return best, EPG_PARTIAL if best else EPG_FAILED
 
 
 async def get_epgs(c):
@@ -187,17 +234,18 @@ async def get_epgs(c):
     handler, mode, offsets = config
     today = datetime.datetime.now().date()
     epgs = []
-    success = '✅'
+    states = set()
     for target in _iter_fetch_targets(mode, offsets, today):
-        channel_epgs, ok = await _fetch_epgs_with_retries(c, handler, mode, target)
+        channel_epgs, state = await _fetch_epgs_with_retries(c, handler, mode, target)
         epgs.extend(channel_epgs)
-        if not ok:
-            success = '❌'
+        states.add(state)
 
     if c['source'] == 'cctv':
         epgs = merge_cctv_midnight(epgs)
 
-    return epgs, f"|{c['id']}|{c['name']}|{success}|\n"
+    if not epgs:
+        return [], EPG_FAILED if EPG_FAILED in states else EPG_EMPTY
+    return epgs, EPG_OK if states == {EPG_OK} else EPG_PARTIAL
 
 
 async def _get_epgs_legacy(c):
@@ -952,7 +1000,9 @@ async def _get_epgs_legacy(c):
             for i in epg:
                 epgs.append(i)
 
-    return epgs, f"|{c['id']}|{c['name']}|{success}|\n"
+    if not epgs:
+        return [], EPG_FAILED
+    return epgs, EPG_OK if success == EPG_OK else EPG_PARTIAL
 
 
 async def limited_get_epgs(c, semaphore):
@@ -983,6 +1033,35 @@ def _xml_text(value, *, channel_id, field, starttime=None):
     return _INVALID_XML_CHARS.sub('', value)
 
 
+def _write_report(channels, results):
+    counts = {EPG_OK: 0, EPG_EMPTY: 0, EPG_PARTIAL: 0, EPG_FAILED: 0}
+    total = 0
+    rows = ['|tvg-id|tvg-name|EPG状态|节目数|\n', '|:---:|:---:|:---:|---:|\n']
+    for channel, (programmes, state) in zip(channels, results):
+        count = len(programmes)
+        counts[state] += 1
+        total += count
+        rows.append(f"|{channel['id']}|{channel['name']}|{state}|{count}|\n")
+        if state != EPG_OK:
+            logging.warning(
+                'EPG: channel=%s name=%s source=%s status=%s programmes=%d',
+                channel['id'], channel['name'], channel['source'], state, count,
+            )
+    summary = (
+        f"共 {len(results)} 个频道，{total} 条节目。"
+        f" {EPG_OK} 成功 {counts[EPG_OK]}，{EPG_EMPTY} 空节目单 {counts[EPG_EMPTY]}，"
+        f"{EPG_PARTIAL} 部分成功 {counts[EPG_PARTIAL]}，{EPG_FAILED} 获取失败 {counts[EPG_FAILED]}"
+    )
+    print(
+        f"EPG: channels={len(results)} programmes={total} "
+        f"ok={counts[EPG_OK]} empty={counts[EPG_EMPTY]} "
+        f"partial={counts[EPG_PARTIAL]} failed={counts[EPG_FAILED]}"
+    )
+    with open('README.md', 'w', encoding='utf-8') as f:
+        f.write(summary + '\n\n')
+        f.writelines(rows)
+
+
 async def gen_xml(channels, filename, max_concurrency=3):
     tz = ' +0800'
     if max_concurrency > 1:
@@ -991,13 +1070,7 @@ async def gen_xml(channels, filename, max_concurrency=3):
         epgs0 = await asyncio.gather(*tasks)
     else:
         epgs0 = [await get_epgs(c) for c in channels]
-    epgs = []
-    README = ['|tvg-id|tvg-name|EPG状态|\n', '|:---:|:---:|:---:|\n']
-    for i, text in epgs0:
-        README.append(text)
-        epgs.extend(i)
-    with open('README.md', 'w', encoding='utf-8') as f:
-        f.writelines(README)
+    epgs = (item for programmes, _ in epgs0 for item in programmes)
     tv = ET.Element('tv')
     for channel in channels:
         channel_id = channel['id']
@@ -1025,12 +1098,13 @@ async def gen_xml(channels, filename, max_concurrency=3):
         })
         for field in ('title', 'desc'):
             ET.SubElement(programme_element, field).text = _xml_text(
-                epg[field], channel_id=channel_id, field=field, starttime=starttime,
+                epg.get(field), channel_id=channel_id, field=field, starttime=starttime,
             )
     xml_str = ET.tostring(tv, encoding='utf-8', method='xml').decode()
     xml_str = minidom.parseString(xml_str).toprettyxml(indent="  ")
     with open(filename, "w", encoding="utf-8") as f:
         f.write(xml_str)
+    _write_report(channels, epgs0)
 
 
 if __name__ == '__main__':
