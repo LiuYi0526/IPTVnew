@@ -58,6 +58,9 @@ from elta import get_epgs_elta
 from italkbb import get_epgs_italkbb
 from sling import get_epgs_sling
 from static_epg import get_epgs_static
+from hbtv import get_epgs_hbtv
+from shanxi import get_epgs_shanxi
+from yntv import get_epgs_yntv
 
 beijing_tz = pytz.timezone('Asia/Shanghai')
 
@@ -75,6 +78,9 @@ MODE_OFFSETS = 'offsets'
 THREE_DAY_OFFSETS = (-1, 0, 1)
 
 EPG_SOURCE_CONFIGS = {
+    'hbtv': (get_epgs_hbtv, MODE_DATE, range(-6, 2)),
+    'shanxi': (get_epgs_shanxi, MODE_DATE, range(-6, 2)),
+    'yntv': (get_epgs_yntv, MODE_DATE, range(-6, 2)),
     'cctv': (get_epgs_cctv, MODE_DATE, range(-6, 2)),
     'tvmao': (get_epgs_tvmao, MODE_DATE, range(-6, 2)),
     'radiocn': (get_epgs_radiocn, MODE_DATE, range(-6, 2)),
@@ -232,7 +238,7 @@ async def get_epgs(c):
         return await _get_epgs_legacy(c)
 
     handler, mode, offsets = config
-    today = datetime.datetime.now().date()
+    today = datetime.datetime.now(beijing_tz).date()
     epgs = []
     states = set()
     for target in _iter_fetch_targets(mode, offsets, today):
@@ -1183,6 +1189,12 @@ if __name__ == '__main__':
         {'id': 'fjtv_665248752898248704', 'name': '福建文旅·体育频道', 'id0': '665248752898248704', 'source': 'fjtv'},
         {'id': 'fjtv_665248553475870720', 'name': '福建少儿频道', 'id0': '665248553475870720', 'source': 'fjtv'},
         {'id': 'fjtv_665248523855695872', 'name': '海峡卫视', 'id0': '665248523855695872', 'source': 'fjtv'},
+        {'id': 'hbtv_431', 'name': '湖北卫视', 'id0': '99180001000000050000000000000204', 'source': 'hbtv'},
+        {'id': 'hbtv_432', 'name': '湖北经视', 'id0': '99180001000000050000000000000338', 'source': 'hbtv'},
+        {'id': 'hbtv_433', 'name': '湖北综合', 'id0': '99180001000000050000000000000339', 'source': 'hbtv'},
+        {'id': 'hbtv_435', 'name': '湖北影视', 'id0': '99180001000000050000000000000178', 'source': 'hbtv'},
+        {'id': 'hbtv_437', 'name': '湖北教育', 'id0': '99180001000000050000000000000180', 'source': 'hbtv'},
+        {'id': 'hbtv_438', 'name': '湖北垄上', 'id0': '99180001000000050000000000000340', 'source': 'hbtv'},
         {'id': 'jxntv_19', 'name': '江西卫视-高清', 'id0': 'Umai:CHAN/2097383@BESTV.STA.SMG', 'source': 'jxntv'},
         {'id': 'jxntv_20', 'name': '江西都市频道-高清', 'id0': 'Umai:CHAN/4222494@BESTV.STA.SMG', 'source': 'jxntv'},
         {'id': 'jxntv_21', 'name': '江西经济生活频道-高清', 'id0': 'Umai:CHAN/3033115@BESTV.STA.SMG', 'source': 'jxntv'},
@@ -1286,6 +1298,12 @@ if __name__ == '__main__':
         {'id': 'sxtvs_7', 'name': '陕西体育休闲', 'id0': '7', 'source': 'sxtvs'},
         {'id': 'sxtvs_nl', 'name': '陕西农林', 'id0': 'nl', 'source': 'sxtvs'},
         {'id': 'sxtvs_11', 'name': '陕西移动电视', 'id0': '11', 'source': 'sxtvs'},
+        {'id': 'shanxi_SXTV1', 'name': '山西卫视', 'id0': 'SXTV1', 'source': 'shanxi'},
+        {'id': 'shanxi_SXTV2', 'name': '黄河电视台', 'id0': 'SXTV2', 'source': 'shanxi'},
+        {'id': 'shanxi_SXTV3', 'name': '山西经济与科技', 'id0': 'SXTV3', 'source': 'shanxi'},
+        {'id': 'shanxi_SXTV4', 'name': '山西影视', 'id0': 'SXTV4', 'source': 'shanxi'},
+        {'id': 'shanxi_SXTV5', 'name': '山西社会与法治', 'id0': 'SXTV5', 'source': 'shanxi'},
+        {'id': 'shanxi_SXTV6', 'name': '山西文体生活', 'id0': 'SXTV6', 'source': 'shanxi'},
         {'id': 'kankanews_1', 'name': '东方卫视', 'id0': '1', 'source': 'kankanews'},
         {'id': 'kankanews_2', 'name': '上海新闻综合', 'id0': '2', 'source': 'kankanews'},
         {'id': 'kankanews_5', 'name': '第一财经', 'id0': '5', 'source': 'kankanews'},
@@ -1329,6 +1347,10 @@ if __name__ == '__main__':
         {'id': 'XJTV-5', 'name': 'XJTV-5', 'id0': '17', 'source': 'xjtvs'},
         {'id': 'XJTV-7', 'name': 'XJTV-7', 'id0': '21', 'source': 'xjtvs'},
         {'id': 'XJTV-8', 'name': 'XJTV-8', 'id0': '23', 'source': 'xjtvs'},
+        {'id': 'yntv_yunnanweishi', 'name': '云南卫视', 'id0': 'yunnanweishi', 'source': 'yntv'},
+        {'id': 'yntv_yunnandushi', 'name': '云南都市', 'id0': 'yunnandushi', 'source': 'yntv'},
+        {'id': 'yntv_yunnangonggong', 'name': '云南康旅', 'id0': 'yunnangonggong', 'source': 'yntv'},
+        {'id': 'yntv_yunnanguoji', 'name': '澜湄国际', 'id0': 'yunnanguoji', 'source': 'yntv'},
         {'id': 'cztv_101', 'name': '浙江卫视', 'id0': '101', 'source': 'cztv'},
         {'id': 'cztv_102', 'name': '钱江都市', 'id0': '102', 'source': 'cztv'},
         {'id': 'cztv_103', 'name': '浙江经济生活', 'id0': '103', 'source': 'cztv'},
